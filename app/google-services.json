@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "854696773580",
+    "project_id": "ocacica",
+    "storage_bucket": "ocacica.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:854696773580:android:505f1bbf7d419477057f69",
+        "android_client_info": {
+          "package_name": "com.example.firebase"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDPurOGmSGFxzwKUisX__ALjPazV-SO7hA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
