@@ -8,6 +8,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.example.firebase.R
+import com.example.firebase.data.model.UserData
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
@@ -17,8 +18,8 @@ import kotlinx.coroutines.tasks.await
 class GoogleAuthUiClient(
     private val context: Context
 ) {
-    private val auth = FirebaseAuth.getInstance()
-    private val credentialManager = CredentialManager.create(context)
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val credentialManager: CredentialManager = CredentialManager.create(context)
 
     suspend fun signIn(): SignInResult {
         return try {
@@ -32,7 +33,7 @@ class GoogleAuthUiClient(
                 .addCredentialOption(googleIdOption)
                 .build()
 
-            val result = credentialManager.getCredential(
+            val result: GetCredentialResponse = credentialManager.getCredential(
                 request = request,
                 context = context
             )
@@ -50,31 +51,28 @@ class GoogleAuthUiClient(
     private suspend fun handleSignIn(result: GetCredentialResponse): SignInResult {
         val credential = result.credential
 
-        if (
-            credential is CustomCredential &&
+        if (credential is CustomCredential &&
             credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
         ) {
             return try {
                 val googleIdTokenCredential =
                     GoogleIdTokenCredential.createFrom(credential.data)
 
-                val googleIdToken = googleIdTokenCredential.idToken
-
-                val firebaseCredential =
-                    GoogleAuthProvider.getCredential(googleIdToken, null)
+                val googleIdToken: String = googleIdTokenCredential.idToken
+                val firebaseCredential = GoogleAuthProvider.getCredential(googleIdToken, null)
 
                 val user = auth.signInWithCredential(firebaseCredential).await().user
 
-                SignInResult(
-                    data = user?.run {
-                        UserData(
-                            userId = uid,
-                            username = displayName,
-                            profilePictureUrl = photoUrl?.toString()
-                        )
-                    },
-                    errorMessage = null
-                )
+                val userData = user?.let {
+                    UserData(
+                        userId = it.uid,
+                        username = it.displayName,
+                        profilePictureUrl = it.photoUrl?.toString()
+                    )
+                }
+
+                SignInResult(data = userData, errorMessage = null)
+
             } catch (e: Exception) {
                 e.printStackTrace()
                 SignInResult(data = null, errorMessage = e.message ?: "Authentication failed")
@@ -83,6 +81,7 @@ class GoogleAuthUiClient(
 
         return SignInResult(data = null, errorMessage = "Invalid credential type")
     }
+
     suspend fun signOut() {
         try {
             credentialManager.clearCredentialState(ClearCredentialStateRequest())
@@ -91,11 +90,13 @@ class GoogleAuthUiClient(
             e.printStackTrace()
         }
     }
-    fun getSignedInUser(): UserData? = auth.currentUser?.run {
-        UserData(
-            userId = uid,
-            username = displayName,
-            profilePictureUrl = photoUrl?.toString()
+
+    fun getSignedInUser(): UserData? {
+        val user = auth.currentUser ?: return null
+        return UserData(
+            userId = user.uid,
+            username = user.displayName,
+            profilePictureUrl = user.photoUrl?.toString()
         )
     }
 }

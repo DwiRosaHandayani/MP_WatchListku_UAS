@@ -14,26 +14,32 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.example.firebase.data.GoogleAuthUiClient
-import com.example.firebase.presentation.profile.ProfileScreen
 import com.example.firebase.presentation.sign_in.SignInScreen
 import com.example.firebase.presentation.sign_in.SignInViewModel
+import com.example.firebase.presentation.splash.SplashScreen
+import com.example.firebase.presentation.watchlist.AddEditWatchListScreen
+import com.example.firebase.presentation.watchlist.DetailWatchListScreen
+import com.example.firebase.presentation.watchlist.WatchListScreen
+import com.example.firebase.presentation.watchlist.WatchListViewModel
 import com.example.firebase.ui.theme.FirebaseTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+
     private val googleAuthUiClient by lazy {
-        GoogleAuthUiClient(
-            context = this
-        )
+        GoogleAuthUiClient(context = this)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
         setContent {
             FirebaseTheme {
                 Surface(
@@ -41,22 +47,48 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     val navController = rememberNavController()
+                    val watchListViewModel = viewModel<WatchListViewModel>()
 
                     NavHost(
                         navController = navController,
-                        startDestination = "sign_in"
+                        startDestination = "splash"
                     ) {
-                        composable("sign_in") {
-                            val viewModel = viewModel<SignInViewModel>()
-                            val state by viewModel.state.collectAsStateWithLifecycle()
 
-                            LaunchedEffect(key1 = Unit) {
+                        // ========== SPLASH ==========
+                        composable("splash") {
+                            val isUserSignedIn = googleAuthUiClient.getSignedInUser() != null  // ✅ Cek apakah user sudah login
+
+                            SplashScreen(
+                                isUserSignedIn = isUserSignedIn,  // ✅ Tambahkan parameter ini
+                                onNavigateToSignIn = {
+                                    navController.navigate("sign_in") {
+                                        popUpTo("splash") { inclusive = true }
+                                    }
+                                },
+                                onNavigateToHome = {
+                                    navController.navigate("watchlist_home") {
+                                        popUpTo("splash") { inclusive = true }
+                                    }
+                                }
+                            )
+                        }
+
+                        // ========== SIGN IN ==========
+                        composable("sign_in") {
+                            val signInViewModel = viewModel<SignInViewModel>()
+                            val state by signInViewModel.state.collectAsStateWithLifecycle()
+
+                            // kalau sudah login, langsung ke home
+                            LaunchedEffect(Unit) {
                                 if (googleAuthUiClient.getSignedInUser() != null) {
-                                    navController.navigate("profile")
+                                    navController.navigate("watchlist_home") {
+                                        popUpTo("sign_in") { inclusive = true }
+                                    }
                                 }
                             }
 
-                            LaunchedEffect(key1 = state.isSignInSuccessful) {
+                            // Handle sign in success
+                            LaunchedEffect(state.isSignInSuccessful) {
                                 if (state.isSignInSuccessful) {
                                     Toast.makeText(
                                         applicationContext,
@@ -64,8 +96,10 @@ class MainActivity : ComponentActivity() {
                                         Toast.LENGTH_LONG
                                     ).show()
 
-                                    navController.navigate("profile")
-                                    viewModel.resetState()
+                                    navController.navigate("watchlist_home") {
+                                        popUpTo("sign_in") { inclusive = true }
+                                    }
+                                    signInViewModel.resetState()
                                 }
                             }
 
@@ -74,15 +108,29 @@ class MainActivity : ComponentActivity() {
                                 onSignInClick = {
                                     lifecycleScope.launch {
                                         val result = googleAuthUiClient.signIn()
-                                        viewModel.onSignInResult(result)
+                                        signInViewModel.onSignInResult(result)
                                     }
                                 }
                             )
                         }
 
-                        composable("profile") {
-                            ProfileScreen(
-                                userData = googleAuthUiClient.getSignedInUser(),
+                        // ========== WATCHLIST HOME ==========
+                        composable("watchlist_home") {
+                            val userData = googleAuthUiClient.getSignedInUser()
+
+                            // kalau null, balik ke sign_in biar gak crash
+                            if (userData == null) {
+                                LaunchedEffect(Unit) {
+                                    navController.navigate("sign_in") {
+                                        popUpTo("watchlist_home") { inclusive = true }
+                                    }
+                                }
+                                return@composable
+                            }
+
+                            WatchListScreen(
+                                userData = userData,
+                                viewModel = watchListViewModel,
                                 onSignOut = {
                                     lifecycleScope.launch {
                                         googleAuthUiClient.signOut()
@@ -91,9 +139,119 @@ class MainActivity : ComponentActivity() {
                                             "Signed out",
                                             Toast.LENGTH_LONG
                                         ).show()
+
+                                        navController.navigate("sign_in") {
+                                            popUpTo("watchlist_home") { inclusive = true }
+                                        }
                                     }
-                                    navController.popBackStack()
+                                },
+                                onNavigateToAdd = {
+                                    navController.navigate("add_watchlist")
+                                },
+                                onNavigateToDetail = { watchListId ->
+                                    navController.navigate("detail_watchlist/$watchListId")
                                 }
+                            )
+                        }
+
+                        // ========== ADD WATCHLIST ==========
+                        composable("add_watchlist") {
+                            val userData = googleAuthUiClient.getSignedInUser()
+
+                            if (userData == null) {
+                                LaunchedEffect(Unit) {
+                                    navController.navigate("sign_in") {
+                                        popUpTo("add_watchlist") { inclusive = true }
+                                    }
+                                }
+                                return@composable
+                            }
+
+                            AddEditWatchListScreen(
+                                watchList = null,
+                                onSave = { title, type, status, rating, notes ->
+                                    watchListViewModel.addWatchList(
+                                        userData.userId, title, type, status, rating, notes
+                                    )
+                                    Toast.makeText(applicationContext, "WatchList added!", Toast.LENGTH_SHORT).show()
+                                    navController.popBackStack()
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        // ========== DETAIL WATCHLIST ==========
+                        composable(
+                            route = "detail_watchlist/{watchListId}",
+                            arguments = listOf(navArgument("watchListId") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val watchListId = backStackEntry.arguments?.getString("watchListId").orEmpty()
+                            val userData = googleAuthUiClient.getSignedInUser()
+
+                            if (userData == null) {
+                                LaunchedEffect(Unit) {
+                                    navController.navigate("sign_in") {
+                                        popUpTo("watchlist_home") { inclusive = true }
+                                    }
+                                }
+                                return@composable
+                            }
+
+                            val watchList = watchListViewModel.getWatchListById(watchListId)
+                            if (watchList == null) {
+                                LaunchedEffect(Unit) { navController.popBackStack() }
+                                return@composable
+                            }
+
+                            DetailWatchListScreen(
+                                watchList = watchList,
+                                onEdit = { navController.navigate("edit_watchlist/$watchListId") },
+                                onDelete = {
+                                    watchListViewModel.deleteWatchList(userData.userId, watchListId)
+                                    Toast.makeText(applicationContext, "WatchList deleted", Toast.LENGTH_SHORT).show()
+                                    navController.popBackStack()
+                                },
+                                onBack = { navController.popBackStack() },
+                                onUpdateStatus = { newStatus ->
+                                    watchListViewModel.updateStatus(userData.userId, watchListId, newStatus)
+                                    Toast.makeText(applicationContext, "Status updated!", Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+
+                        // ========== EDIT WATCHLIST ==========
+                        composable(
+                            route = "edit_watchlist/{watchListId}",
+                            arguments = listOf(navArgument("watchListId") { type = NavType.StringType })
+                        ) { backStackEntry ->
+                            val watchListId = backStackEntry.arguments?.getString("watchListId").orEmpty()
+                            val userData = googleAuthUiClient.getSignedInUser()
+
+                            if (userData == null) {
+                                LaunchedEffect(Unit) {
+                                    navController.navigate("sign_in") {
+                                        popUpTo("watchlist_home") { inclusive = true }
+                                    }
+                                }
+                                return@composable
+                            }
+
+                            val watchList = watchListViewModel.getWatchListById(watchListId)
+                            if (watchList == null) {
+                                LaunchedEffect(Unit) { navController.popBackStack() }
+                                return@composable
+                            }
+
+                            AddEditWatchListScreen(
+                                watchList = watchList,
+                                onSave = { title, type, status, rating, notes ->
+                                    watchListViewModel.updateWatchList(
+                                        userData.userId, watchListId, title, type, status, rating, notes
+                                    )
+                                    Toast.makeText(applicationContext, "WatchList updated!", Toast.LENGTH_SHORT).show()
+                                    navController.popBackStack()
+                                },
+                                onBack = { navController.popBackStack() }
                             )
                         }
                     }
